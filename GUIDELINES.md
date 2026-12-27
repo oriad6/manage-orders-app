@@ -54,6 +54,7 @@ Field names are exactly as written in the assignment.
 - **Date format:** `2026-12-27T14:00:00Z`
 - **The client never sends** `business_id` or `business_email`. If they are sent anyway, they are ignored.
 - **`price` in Python:** DynamoDB returns `Decimal`. Convert it to `float` before `json.dumps`.
+- **Validation (create and update):** `customer_name` and `product_description` are non-empty strings, and `price` is a number that is 0 or more. Otherwise return 400.
 
 ---
 
@@ -66,6 +67,8 @@ Field names are exactly as written in the assignment.
 | App Client | `orders-web-client` (no client secret) |
 | API Gateway authorizer | `cognito-authorizer` |
 | Token source | `Authorization` header (the ID token) |
+| Password policy | Cognito defaults: at least 8 characters, with an uppercase letter, a lowercase letter, a number and a special character |
+| Email verification | Cognito emails a code after sign-up. The user enters it in the website before the first sign-in |
 
 ---
 
@@ -76,10 +79,11 @@ Field names are exactly as written in the assignment.
 - **Integration:** Lambda Proxy
 - **All routes** use `cognito-authorizer` (except the `OPTIONS` methods used by CORS)
 - **CORS enabled** on every resource
+- **After every change to the API**, run **Deploy API** to `prod`. Until then the change is not live.
 
 | Method | Path | Lambda | Body |
 |---|---|---|---|
-| POST | `/orders` | `orders-create` | `customer_name`, `product_description`, `price` |
+| POST | `/orders` | `orders-create` | `customer_name`, `product_description`, `price` (all required) |
 | GET | `/orders` | `orders-list` | — |
 | GET | `/orders/{order_id}` | `orders-get` | — |
 | PUT | `/orders/{order_id}` | `orders-update` | Fields to update (one or more of the three) |
@@ -95,13 +99,17 @@ Field names are exactly as written in the assignment.
 | Case | Status | Body |
 |---|---|---|
 | Single order | 200 (201 on create) | `{ "order": { ... } }` |
-| List | 200 | `{ "orders": [ ... ] }` |
+| List | 200 | `{ "orders": [ ... ] }`, newest first by `creation_date` |
 | Delete | 200 | `{ "message": "Order deleted" }` |
 | Report | 200 | `{ "url": "..." }` or `{ "message": "No deleted orders found" }` |
+| Notifications (GET, POST and DELETE) | 200 | `{ "status": "subscribed" }`, `"pending"` or `"not_subscribed"` |
+| Translation | 200 | `{ "order_id": "...", "target_language": "en", "translated_text": "..." }` |
 | Missing or invalid data | 400 | `{ "error": "..." }` |
 | Missing or invalid token | 401 | (returned by API Gateway itself) |
 | Not found, or belongs to another business | 404 | `{ "error": "Order not found" }` |
 | Server error | 500 | `{ "error": "..." }` |
+
+**Update:** PUT returns the full order after the change (`ReturnValues="ALL_NEW"`) and always sets `last_modified_date`.
 
 **Every Lambda returns these headers in every response, including errors:**
 
@@ -134,6 +142,11 @@ Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS
   ```
 - **Unsubscribe:** find the subscription by email and call `unsubscribe`.
 - **Note:** until the user confirms the email from AWS, the subscription is in `PendingConfirmation` and cannot be cancelled. The website must show a message about this.
+- **Repeated actions:**
+  - Subscribing again while `pending` sends the confirmation email again and returns `pending`.
+  - Subscribing again after confirming changes nothing and returns `subscribed`.
+  - Unsubscribing while `pending` returns 400 with an explanation.
+  - Unsubscribing when there is no subscription returns `not_subscribed`.
 
 ---
 
@@ -177,7 +190,9 @@ Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS
 - The regular address uses the main account. Adding `?env=backup` switches to the backup account. Users and orders are separate in each account.
 - Sign-in uses the `amazon-cognito-identity-js` library (from a CDN).
 - Every request sends the header `Authorization: <ID token>`.
-- **GitHub Pages:** publish from branch `main`, folder `/ (root)`. The website address ends with `/manage-orders-app/frontend/`.
+- **Sign-up** includes a screen for entering the verification code from the email.
+- **Translation:** the source language is `auto`. The target languages in the list are `en`, `he`, `ar`, `ru`, `fr` and `es`; any other value returns 400. With `auto`, Amazon Translate also uses Amazon Comprehend, so check early that `LabRole` allows it.
+- **GitHub Pages:** publish from branch `main`, folder `/ (root)`. The website address ends with `/manage-orders-app/frontend/`. On a free GitHub account the repository must be public for this to work. The repository owner makes it public before the website is published, by 2.1 at the latest.
 
 ---
 
@@ -195,6 +210,10 @@ docs/                   ← screenshots, diagram, Word document draft
 
 **`setup.md`:** each partner records every step done in the AWS Console. The main and backup accounts are built from these files.
 
+**Working together:** each partner changes only their own folders. Run `git pull` before starting and before pushing.
+
+**Main account:** each partner first builds and tests their part in their own account. The owner of the main account then builds everything there, including all the API routes, from the three `setup.md` files.
+
 ---
 
 ## 10. Responsibilities
@@ -202,10 +221,10 @@ docs/                   ← screenshots, diagram, Word document draft
 | What | Who |
 |---|---|
 | Assignment sections 1–2: Cognito, table, CRUD, API Gateway | Partner 1: ______ |
-| Assignment sections 3–6: notifications, backup, PDF | Partner 2: ______ |
+| Assignment sections 3–6: notifications, backup, PDF | Partner 2: Ori |
 | Assignment sections 7–8: website, extension, Word document | Partner 3: ______ |
-| Main account | Partner 1 |
-| Backup account | Partner 2 or 3: ______ |
+| Main account | Partner 2: Ori |
+| Backup account | Partner 1 or 3: ______ |
 
 ### Test users
 
