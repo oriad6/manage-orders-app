@@ -1,0 +1,24 @@
+# Secrets - never commit AWS Learner Lab credentials
+.env
+.env.*
+.aws/
+credentials
+*.pem
+*.ppk
+
+# Python / Lambda build output
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.zip
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*
+
+# Course material - local only, the repo may become public for GitHub Pages
+docs/AWS_Final_Assignment.pdf
