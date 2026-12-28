@@ -11,6 +11,9 @@ This file is the single source of truth for names and formats across all AWS acc
 | Region | `us-east-1` (N. Virginia) |
 | Runtime of all Lambdas | Python 3.12 |
 | Role of all Lambdas | `LabRole` |
+| Architecture of all Lambdas | `x86_64` |
+| Lambda timeout and memory | 15 seconds, 128 MB. Only `report-generate`: 29 seconds, 512 MB |
+| Lambda code file | `<partner folder>/<lambda name>/lambda_function.py`, with the function `lambda_handler` |
 | Notification service | SNS (not SES) |
 | Extension | Amazon Translate – translates the product description |
 | Website hosting | GitHub Pages |
@@ -22,6 +25,8 @@ This file is the single source of truth for names and formats across all AWS acc
 | `TABLE_NAME` | `orders` |
 | `BUCKET_NAME` | `orders-files-<account-id>` |
 | `TOPIC_ARN` | The ARN of the topic in that account |
+
+Each Lambda gets only the variables that its code reads.
 
 ---
 
@@ -51,6 +56,7 @@ Field names are exactly as written in the assignment.
 | `creation_date` | String | Server, ISO 8601 UTC |
 | `last_modified_date` | String | Server, ISO 8601 UTC |
 
+- **Every order has all eight fields.** The email and the backup read all of them, and fail if one is missing.
 - **Date format:** `2026-12-27T14:00:00Z`
 - **The client never sends** `business_id` or `business_email`. If they are sent anyway, they are ignored.
 - **`price` in Python:** DynamoDB returns `Decimal`. Convert it to `float` before `json.dumps`.
@@ -129,7 +135,9 @@ Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS
 2. The table's stream triggers two independent Lambdas:
    - `deleted-order-notify`: publishes to SNS with a `business_id` message attribute
    - `deleted-order-backup`: writes a TXT file to S3
-3. Both have an event filter: `{"eventName": ["REMOVE"]}`
+3. Both triggers have the same settings:
+   - Event filter: `{"eventName": ["REMOVE"]}`
+   - Batch size 1, starting position `LATEST`, 3 retry attempts
 
 ---
 
@@ -159,10 +167,11 @@ Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS
 | `backups/{business_id}/{order_id}.txt` | Backup of a deleted order | Deleted after 30 days |
 | `reports/{business_id}/report-{timestamp}.pdf` | PDF report | Deleted after 365 days |
 
-- **Backup file content:** one line per field, `field: value`, including `business_id` and the deletion time.
-- **Report link:** presigned URL, valid for one hour.
+- **Backup file content:** one line per field, `field: value`, for the eight order fields and `deletion_date` (the time of the deletion, in the same date format).
+- **Report file name:** the timestamp is in UTC, for example `report-20261227T140000Z.pdf`.
+- **Report link:** presigned URL, valid for up to one hour.
 - `report-generate` reads only from the signed-in user's `backups/{business_id}/`.
-- **Hebrew in the PDF:** customer names and descriptions may be in Hebrew. Create the PDF with `fpdf2` (added as a Lambda Layer), a font that includes Hebrew letters, and right-to-left text. Test with a real Hebrew order.
+- **Hebrew in the PDF:** customer names and descriptions may be in Hebrew. Create the PDF with `fpdf2` (added as a Lambda Layer named `pdf-layer`), the DejaVu font, which includes Hebrew letters, and right-to-left text. Test with a real Hebrew order.
 
 ---
 
@@ -201,18 +210,21 @@ Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS
 ```
 README.md               ← general description of the project
 GUIDELINES.md           ← this file
-auth-orders/            ← partner 1: Lambda code + setup.md
-delete-flow/            ← partner 2: Lambda code + setup.md
-frontend/               ← partner 3: the website
-extension/              ← partner 3: order-translate + setup.md
+deploy.py               ← builds or updates an AWS account
+auth-orders/            ← partner 1 (Ben): Lambda code + setup.md
+delete-flow/            ← partner 2 (Ori): Lambda code + setup.md
+frontend/               ← partner 3 (Roni): the website
+extension/              ← partner 3 (Roni): order-translate + setup.md
 docs/                   ← screenshots, diagram, Word document draft
 ```
 
-**`setup.md`:** each partner records every step done in the AWS Console. The main and backup accounts are built from these files.
+**`setup.md`:** each partner records every step done in the AWS Console. It explains what was built and why, and is the way to build by hand.
+
+**`deploy.py`:** run in AWS CloudShell, it creates what is missing in the account and updates what exists. For now it covers the `orders` table and partner 2's part. The other parts are added after their code and `setup.md` are pushed. How to run it: `delete-flow/setup.md`.
 
 **Working together:** each partner changes only their own folders. Run `git pull` before starting and before pushing.
 
-**Main account:** each partner first builds and tests their part in their own account. The owner of the main account then builds everything there, including all the API routes, from the three `setup.md` files.
+**Main and backup accounts:** each partner first builds and tests their part in their own account. The owners of the main and backup accounts then build everything there, including all the API routes: with `deploy.py` for the parts it covers, and from the `setup.md` files for the rest.
 
 ---
 
@@ -220,11 +232,11 @@ docs/                   ← screenshots, diagram, Word document draft
 
 | What | Who |
 |---|---|
-| Assignment sections 1–2: Cognito, table, CRUD, API Gateway | Partner 1: ______ |
+| Assignment sections 1–2: Cognito, table, CRUD, API Gateway | Partner 1: Ben |
 | Assignment sections 3–6: notifications, backup, PDF | Partner 2: Ori |
-| Assignment sections 7–8: website, extension, Word document | Partner 3: ______ |
+| Assignment sections 7–8: website, extension, Word document | Partner 3: Roni |
 | Main account | Partner 2: Ori |
-| Backup account | Partner 1 or 3: ______ |
+| Backup account | Partner 3: Roni |
 
 ### Test users
 
