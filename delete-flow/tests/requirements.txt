@@ -1,0 +1,6 @@
+boto3
+moto[awslambda,dynamodb,iam,s3,sns,sqs,sts]
+pytest
+pypdf
+fpdf2==2.9.0
+uharfbuzz==0.57.0
