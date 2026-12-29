@@ -76,11 +76,24 @@ def check_everything(session, script):
     blocked = s3.get_public_access_block(Bucket=BUCKET)["PublicAccessBlockConfiguration"]
     assert all(blocked.values())
 
+    sqs = session.client("sqs")
+    queue_url = sqs.get_queue_url(QueueName="orders-import-queue")["QueueUrl"]
+    queue = sqs.get_queue_attributes(QueueUrl=queue_url, AttributeNames=["All"])["Attributes"]
+    assert queue["VisibilityTimeout"] == "90"
+    redrive = json.loads(queue["RedrivePolicy"])
+    assert redrive["deadLetterTargetArn"].endswith(":orders-import-dlq")
+    assert int(redrive["maxReceiveCount"]) == 5
+
     client = session.client("lambda")
     topic = session.client("sns").list_topics()["Topics"]
     assert len(topic) == 1
-    expected = {"TOPIC_ARN": topic[0]["TopicArn"], "BUCKET_NAME": BUCKET}
-    assert len(client.list_functions()["Functions"]) == len(script.FUNCTIONS) == 6
+    expected = {
+        "TOPIC_ARN": topic[0]["TopicArn"],
+        "BUCKET_NAME": BUCKET,
+        "QUEUE_URL": queue_url,
+        "TABLE_NAME": "orders",
+    }
+    assert len(client.list_functions()["Functions"]) == len(script.FUNCTIONS) == 8
     for function in script.FUNCTIONS:
         config = client.get_function(FunctionName=function["name"])["Configuration"]
         assert config["Runtime"] == "python3.12"
@@ -92,11 +105,17 @@ def check_everything(session, script):
         assert len(config.get("Layers", [])) == (1 if is_report else 0)
 
     mappings = client.list_event_source_mappings()["EventSourceMappings"]
-    names = sorted(m["FunctionArn"].split(":function:")[1].split(":")[0] for m in mappings)
-    assert names == ["deleted-order-backup", "deleted-order-notify"]
-    for mapping in mappings:
-        assert mapping["EventSourceArn"] == table["LatestStreamArn"]
-        assert mapping["BatchSize"] == 1 and mapping["State"] == "Enabled"
+    stream, queue_arn = table["LatestStreamArn"], queue["QueueArn"]
+    triggers = sorted(
+        (m["FunctionArn"].split(":function:")[1].split(":")[0], m["EventSourceArn"], m["BatchSize"])
+        for m in mappings
+    )
+    assert triggers == [
+        ("deleted-order-backup", stream, 1),
+        ("deleted-order-notify", stream, 1),
+        ("orders-import-worker", queue_arn, 10),
+    ]
+    assert all(mapping["State"] == "Enabled" for mapping in mappings)
 
 
 def test_empty_account_and_second_run(session, script):
@@ -120,6 +139,7 @@ def test_account_that_was_built_by_hand(session, script):
     stream_arn = script.deploy_table(session.client("dynamodb"))
     session.client("sns").create_topic(Name="orders-deleted-notifications")
     session.client("s3").create_bucket(Bucket=BUCKET)
+    session.client("sqs").create_queue(QueueName="orders-import-queue")
     client = session.client("lambda")
     for function in script.FUNCTIONS:
         client.create_function(
@@ -160,8 +180,13 @@ def test_trigger_requests(session, script, monkeypatch):
     script.deploy(session)
     names = ("CreateEventSourceMapping", "UpdateEventSourceMapping")
     changes = [params for name, params in sent if name in names]
-    assert len(changes) == 4
-    for params in changes:
+    assert len(changes) == 6
+    queue_changes = [p for p in changes if p["FunctionName"] == "orders-import-worker"]
+    assert len(queue_changes) == 2
+    for params in queue_changes:
+        assert params["FunctionResponseTypes"] == ["ReportBatchItemFailures"]
+        assert "StartingPosition" not in params
+    for params in [p for p in changes if p not in queue_changes]:
         assert params["MaximumRetryAttempts"] == 3
         assert params["FilterCriteria"] == FILTER
 

@@ -13,7 +13,7 @@ Business owners sign up, record the orders they receive from their customers, an
 - **Email notifications** – optional alerts when an order is deleted
 - **Automatic backup** – every deleted order is saved as a text file for 30 days
 - **PDF reports** – a downloadable summary of the business's deleted orders
-- **Translation** – translate a product description into another language
+- **Import from a file** – upload a CSV file and add many orders at once
 
 ## Architecture
 
@@ -26,7 +26,7 @@ flowchart LR
     API --> Orders[Lambda<br/>orders]
     API --> Notifications[Lambda<br/>notifications]
     API --> Report[Lambda<br/>PDF report]
-    API --> Translation[Lambda<br/>translation]
+    API --> Import[Lambda<br/>import orders]
     Orders --> DB[(Amazon DynamoDB)]
     DB -->|stream: order deleted| Notify[Lambda<br/>notify]
     DB -->|stream: order deleted| Backup[Lambda<br/>backup]
@@ -35,8 +35,9 @@ flowchart LR
     SNS -->|email| User
     Backup --> S3[(Amazon S3)]
     Report <--> S3
-    Translation --> DB
-    Translation --> Translate[Amazon Translate]
+    Import --> Queue[Amazon SQS]
+    Queue --> Worker[Lambda<br/>import worker]
+    Worker --> DB
 ```
 
 Deleting an order returns a response right away. The notification and the backup then run separately in the background, so neither one delays the user or the other.
@@ -52,7 +53,7 @@ Deleting an order returns a response right away. The notification and the backup
 | Database | Amazon DynamoDB and DynamoDB Streams |
 | File storage | Amazon S3 |
 | Notifications | Amazon SNS |
-| Translation | Amazon Translate |
+| Order import | Amazon SQS |
 
 ## Security
 
@@ -68,7 +69,7 @@ Deleting an order returns a response right away. The notification and the backup
 | [`auth-orders/`](auth-orders/) | Authentication and order management |
 | [`delete-flow/`](delete-flow/) | Notifications, backup and PDF reports |
 | [`frontend/`](frontend/) | Web application |
-| [`extension/`](extension/) | Product description translation |
+| [`extension/`](extension/) | Importing orders from a file |
 | [`docs/`](docs/) | Diagrams, screenshots and documentation |
 
 Names, data formats and API definitions are in the [team guidelines](GUIDELINES.md).

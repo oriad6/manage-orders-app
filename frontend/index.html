@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ניהול הזמנות</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <p id="mock-banner" class="mock-banner" hidden>מצב הדגמה: הנתונים מדומים ונמחקים ברענון הדף</p>
+
+  <header>
+    <strong class="brand">ניהול הזמנות</strong>
+    <div id="user-area" class="user-area" hidden>
+      <bdi id="user-email"></bdi>
+      <button id="signout" class="secondary" type="button">התנתקות</button>
+    </div>
+  </header>
+
+  <main>
+    <p id="message" class="message" role="alert" hidden></p>
+
+    <section id="screen-signin" class="screen card">
+      <h1>התחברות</h1>
+      <form id="form-signin">
+        <label>אימייל <input name="email" type="email" dir="ltr" autocomplete="email" required></label>
+        <label>סיסמה <input name="password" type="password" dir="ltr" autocomplete="current-password" required></label>
+        <button type="submit">התחברות</button>
+      </form>
+      <p>אין לך חשבון? <button class="link" type="button" data-go="signup">הרשמה</button></p>
+    </section>
+
+    <section id="screen-signup" class="screen card" hidden>
+      <h1>הרשמה</h1>
+      <form id="form-signup">
+        <label>אימייל <input name="email" type="email" dir="ltr" autocomplete="email" required></label>
+        <label>סיסמה <input name="password" type="password" dir="ltr" autocomplete="new-password" minlength="8" aria-describedby="password-hint" required></label>
+        <p id="password-hint" class="hint">לפחות 8 תווים, עם אות גדולה, אות קטנה, מספר ותו מיוחד</p>
+        <button type="submit">יצירת חשבון</button>
+      </form>
+      <p>כבר יש לך חשבון? <button class="link" type="button" data-go="signin">התחברות</button></p>
+    </section>
+
+    <section id="screen-confirm" class="screen card" hidden>
+      <h1>אימות המייל</h1>
+      <p>שלחנו קוד אל <bdi id="confirm-email"></bdi></p>
+      <form id="form-confirm">
+        <label>קוד מהמייל <input name="code" inputmode="numeric" dir="ltr" autocomplete="one-time-code" required></label>
+        <button type="submit">אימות</button>
+      </form>
+      <p>לא קיבלת קוד? <button id="resend-code" class="link" type="button">שליחת קוד חדש</button></p>
+      <p><button class="link" type="button" data-go="signin">חזרה להתחברות</button></p>
+    </section>
+
+    <section id="screen-orders" class="screen" hidden>
+      <div class="toolbar">
+        <h1>ההזמנות שלי</h1>
+        <button id="new-order" type="button">הזמנה חדשה</button>
+      </div>
+      <p id="orders-status" class="empty" role="status"></p>
+      <div class="table-wrap">
+        <table id="orders-table" hidden>
+          <thead><tr><th>לקוח</th><th>מוצר</th><th>מחיר</th><th>נוצרה</th><th>פעולות</th></tr></thead>
+          <tbody id="orders-body"></tbody>
+        </table>
+      </div>
+
+      <div class="panels">
+        <section class="panel">
+          <h2>ייבוא הזמנות מקובץ</h2>
+          <p>להוספת הרבה הזמנות בבת אחת: מורידים את <a id="import-example" download="orders-example.csv">קובץ הדוגמה</a>, ממלאים אותו באקסל ומעלים לכאן. עד 100 הזמנות בקובץ.</p>
+          <form id="form-import">
+            <label id="drop-zone" class="drop-zone">
+              <input name="file" type="file" accept=".csv,text/csv">
+              <span id="file-name"></span>
+            </label>
+            <button type="submit" disabled>ייבוא ההזמנות</button>
+          </form>
+          <p id="import-status" role="status"></p>
+          <ul id="import-rejected"></ul>
+        </section>
+
+        <section class="panel">
+          <h2>התראות במייל</h2>
+          <p id="notify-status" role="status"></p>
+          <div class="actions">
+            <button id="subscribe" type="button" hidden>הרשמה להתראות</button>
+            <button id="unsubscribe" class="secondary" type="button" hidden>ביטול ההתראות</button>
+            <button id="check-again" type="button" hidden>בדיקה שוב</button>
+            <button id="resend" class="secondary" type="button" hidden>שליחת המייל שוב</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>דוח הזמנות שנמחקו</h2>
+          <p id="report-status" role="status"></p>
+          <div class="actions">
+            <a id="report-link" class="button" target="_blank" rel="noopener" download="report.pdf" hidden>הורדת הדוח</a>
+            <button id="create-report" class="secondary" type="button">הפקת דוח PDF</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="screen-form" class="screen card wide" hidden>
+      <h1 id="form-title"></h1>
+      <form id="form-order">
+        <label>שם הלקוח <input name="customer_name" autocomplete="off" required></label>
+        <label>תיאור המוצר <input name="product_description" autocomplete="off" required></label>
+        <label>מחיר בשקלים <input name="price" type="number" min="0" step="0.01" dir="ltr" required></label>
+        <div class="actions">
+          <button type="submit">שמירה</button>
+          <button id="cancel-form" class="secondary" type="button">ביטול</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="screen-details" class="screen card wide" hidden>
+      <h1>פרטי ההזמנה</h1>
+      <dl id="details-list"></dl>
+      <div class="actions">
+        <button id="edit-order" type="button">עריכה</button>
+        <button id="delete-order" class="danger" type="button">מחיקה</button>
+        <button id="back-to-list" class="secondary" type="button">חזרה לרשימה</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <h2 id="delete-title">למחוק את ההזמנה?</h2>
+    <p>ההזמנה של <bdi id="delete-name"></bdi> תימחק מהרשימה.</p>
+    <div class="actions">
+      <button id="confirm-delete" class="danger" type="button">מחיקה</button>
+      <button id="cancel-delete" class="secondary" type="button">ביטול</button>
+    </div>
+  </dialog>
+
+  <script src="https://cdn.jsdelivr.net/npm/amazon-cognito-identity-js@6.3.22/dist/amazon-cognito-identity.min.js" integrity="sha384-SVW/JUAWuaFjpcvT65qqpCfy5aD/6+mTPt046MJYXaNbaI70H1WE4fvhVc0iKOvi" crossorigin="anonymous"></script>
+  <script src="config.js"></script>
+  <script src="mock.js"></script>
+  <script src="auth.js"></script>
+  <script src="api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

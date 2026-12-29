@@ -4,14 +4,15 @@ Run it in AWS CloudShell (region us-east-1), from the repository folder:
     python3 deploy.py
 
 It creates what is missing and updates what already exists, so it is safe to run again
-after every code change. It never deletes orders, files or subscriptions.
+after every code change. It never deletes orders, files, messages or subscriptions.
 Names and settings: see GUIDELINES.md.
 
-Not included yet: Cognito, the order Lambdas, API Gateway and the translation.
+Not included yet: Cognito, the order Lambdas and API Gateway.
 """
 
 import hashlib
 import io
+import json
 import subprocess
 import sys
 import time
@@ -29,6 +30,8 @@ ARCHITECTURE = "x86_64"
 TABLE_NAME = "orders"
 INDEX_NAME = "business-date-index"
 TOPIC_NAME = "orders-deleted-notifications"
+QUEUE_NAME = "orders-import-queue"
+FAILED_QUEUE_NAME = "orders-import-dlq"
 LAYER_NAME = "pdf-layer"
 LAYER_FOLDER = ROOT / "delete-flow" / "pdf-layer"
 
@@ -37,6 +40,7 @@ LIFECYCLE = {"backups/": ("delete-backups", 30), "reports/": ("delete-reports", 
 
 # "env" lists the environment variables that the function's code reads.
 # "stream" marks the functions that run when an order is deleted.
+# "queue" marks the function that runs when an imported order enters the queue.
 FUNCTIONS = [
     {"name": "notifications-status", "folder": "delete-flow", "env": ["TOPIC_ARN"]},
     {"name": "notifications-subscribe", "folder": "delete-flow", "env": ["TOPIC_ARN"]},
@@ -51,6 +55,8 @@ FUNCTIONS = [
         "memory": 512,
         "layer": True,
     },
+    {"name": "orders-import", "folder": "extension", "env": ["QUEUE_URL"]},
+    {"name": "orders-import-worker", "folder": "extension", "env": ["TABLE_NAME"], "queue": True},
 ]
 
 
@@ -118,6 +124,33 @@ def deploy_topic(sns):
     arn = sns.create_topic(Name=TOPIC_NAME)["TopicArn"]  # returns the existing one, if any
     print(f"Topic    {TOPIC_NAME}: ready")
     return arn
+
+
+def deploy_queue(sqs):
+    """Create the import queue and the queue for failed orders. Return its URL and ARN."""
+    failed_url = get_or_create_queue(sqs, FAILED_QUEUE_NAME)
+    settings = {
+        "VisibilityTimeout": "90",  # AWS recommends 6 times the timeout of the Lambda
+        "RedrivePolicy": json.dumps(
+            {"deadLetterTargetArn": queue_arn(sqs, failed_url), "maxReceiveCount": 5}
+        ),
+    }
+    url = get_or_create_queue(sqs, QUEUE_NAME)
+    sqs.set_queue_attributes(QueueUrl=url, Attributes=settings)
+    print(f"Queue    {QUEUE_NAME}: ready, failed orders go to {FAILED_QUEUE_NAME}")
+    return url, queue_arn(sqs, url)
+
+
+def get_or_create_queue(sqs, name):
+    try:
+        return sqs.get_queue_url(QueueName=name)["QueueUrl"]
+    except sqs.exceptions.QueueDoesNotExist:
+        return sqs.create_queue(QueueName=name)["QueueUrl"]
+
+
+def queue_arn(sqs, url):
+    result = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["QueueArn"])
+    return result["Attributes"]["QueueArn"]
 
 
 def deploy_bucket(s3, bucket, account_id):
@@ -231,7 +264,7 @@ def deploy_function(lambda_client, function, role_arn, values, layer_arn):
     print(f"Lambda   {name}: updated")
 
 
-def deploy_trigger(lambda_client, name, stream_arn):
+def deploy_stream_trigger(lambda_client, name, stream_arn):
     """Run the function for every order that is deleted from the table."""
     settings = {
         "BatchSize": 1,
@@ -239,8 +272,25 @@ def deploy_trigger(lambda_client, name, stream_arn):
         "FilterCriteria": {"Filters": [{"Pattern": '{"eventName": ["REMOVE"]}'}]},
         "Enabled": True,
     }
+    action = deploy_trigger(lambda_client, name, stream_arn, settings, StartingPosition="LATEST")
+    print(f"Trigger  {TABLE_NAME} -> {name}: {action}")
+
+
+def deploy_queue_trigger(lambda_client, name, source_arn):
+    """Run the function for the orders in the queue, up to 10 at a time."""
+    settings = {
+        "BatchSize": 10,
+        "FunctionResponseTypes": ["ReportBatchItemFailures"],  # retry only the failed orders
+        "Enabled": True,
+    }
+    action = deploy_trigger(lambda_client, name, source_arn, settings)
+    print(f"Trigger  {QUEUE_NAME} -> {name}: {action}")
+
+
+def deploy_trigger(lambda_client, name, source_arn, settings, **create_only):
+    """Create or update a trigger. create_only: settings that cannot change later."""
     existing = lambda_client.list_event_source_mappings(
-        FunctionName=name, EventSourceArn=stream_arn
+        FunctionName=name, EventSourceArn=source_arn
     )["EventSourceMappings"]
     if existing:
         uuid = existing[0]["UUID"]
@@ -249,11 +299,11 @@ def deploy_trigger(lambda_client, name, stream_arn):
         action = "updated"
     else:
         uuid = lambda_client.create_event_source_mapping(
-            FunctionName=name, EventSourceArn=stream_arn, StartingPosition="LATEST", **settings
+            FunctionName=name, EventSourceArn=source_arn, **create_only, **settings
         )["UUID"]
         action = "created"
     wait_for_trigger(lambda_client, name, uuid)
-    print(f"Trigger  {TABLE_NAME} -> {name}: {action}")
+    return action
 
 
 def wait_for_trigger(lambda_client, name, uuid):
@@ -275,15 +325,23 @@ def deploy(session):
 
     stream_arn = deploy_table(session.client("dynamodb"))
     topic_arn = deploy_topic(session.client("sns"))
+    queue_url, import_queue_arn = deploy_queue(session.client("sqs"))
     deploy_bucket(session.client("s3"), bucket, account_id)
     layer_arn = deploy_layer(lambda_client)
 
-    values = {"TABLE_NAME": TABLE_NAME, "BUCKET_NAME": bucket, "TOPIC_ARN": topic_arn}
+    values = {
+        "TABLE_NAME": TABLE_NAME,
+        "BUCKET_NAME": bucket,
+        "TOPIC_ARN": topic_arn,
+        "QUEUE_URL": queue_url,
+    }
     for function in FUNCTIONS:
         deploy_function(lambda_client, function, role_arn, values, layer_arn)
     for function in FUNCTIONS:
         if function.get("stream"):
-            deploy_trigger(lambda_client, function["name"], stream_arn)
+            deploy_stream_trigger(lambda_client, function["name"], stream_arn)
+        if function.get("queue"):
+            deploy_queue_trigger(lambda_client, function["name"], import_queue_arn)
     print("\nDone.")
 
 

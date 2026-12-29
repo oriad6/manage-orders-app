@@ -15,7 +15,7 @@ This file is the single source of truth for names and formats across all AWS acc
 | Lambda timeout and memory | 15 seconds, 128 MB. Only `report-generate`: 29 seconds, 512 MB |
 | Lambda code file | `<partner folder>/<lambda name>/lambda_function.py`, with the function `lambda_handler` |
 | Notification service | SNS (not SES) |
-| Extension | Amazon Translate – translates the product description |
+| Extension | Amazon SQS – imports orders from a CSV file |
 | Website hosting | GitHub Pages |
 
 **Golden rule:** table, bucket and topic names are never written in the code. They come from the Lambda's environment variables, so the same code works in both the main and the backup account.
@@ -25,6 +25,7 @@ This file is the single source of truth for names and formats across all AWS acc
 | `TABLE_NAME` | `orders` |
 | `BUCKET_NAME` | `orders-files-<account-id>` |
 | `TOPIC_ARN` | The ARN of the topic in that account |
+| `QUEUE_URL` | The URL of `orders-import-queue` in that account |
 
 Each Lambda gets only the variables that its code reads.
 
@@ -98,7 +99,7 @@ Field names are exactly as written in the assignment.
 | POST | `/notifications` | `notifications-subscribe` | — |
 | DELETE | `/notifications` | `notifications-unsubscribe` | — |
 | POST | `/reports` | `report-generate` | — |
-| POST | `/orders/{order_id}/translate` | `order-translate` | `target_language` (e.g. `"en"`) |
+| POST | `/orders/import` | `orders-import` | `csv` (the file's text) |
 
 ### Response format
 
@@ -109,7 +110,7 @@ Field names are exactly as written in the assignment.
 | Delete | 200 | `{ "message": "Order deleted" }` |
 | Report | 200 | `{ "url": "..." }` or `{ "message": "No deleted orders found" }` |
 | Notifications (GET, POST and DELETE) | 200 | `{ "status": "subscribed" }`, `"pending"` or `"not_subscribed"` |
-| Translation | 200 | `{ "order_id": "...", "target_language": "en", "translated_text": "..." }` |
+| Import | 202 | `{ "accepted": 18, "rejected": [ { "row": 4, "error": "..." } ] }` |
 | Missing or invalid data | 400 | `{ "error": "..." }` |
 | Missing or invalid token | 401 | (returned by API Gateway itself) |
 | Not found, or belongs to another business | 404 | `{ "error": "Order not found" }` |
@@ -175,7 +176,19 @@ Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS
 
 ---
 
-## 8. Website
+## 8. Import with SQS
+
+1. `orders-import` checks the file, creates each order with all eight fields and sends it to the queue. It answers 202 because the orders are saved a moment later.
+2. The queue runs `orders-import-worker`, which saves the orders in the table.
+
+- **Queue:** `orders-import-queue` (Standard), visibility timeout 90 seconds.
+- **Failed orders:** after 5 attempts a message moves to `orders-import-dlq`.
+- **Trigger:** batch size 10, with `ReportBatchItemFailures`.
+- **No duplicates:** `order_id` is created before the queue, and the worker saves an order only if its `order_id` is not in the table yet.
+
+---
+
+## 9. Website
 
 - `frontend/config.js` is the only file that differs between accounts. It holds the settings of both:
   ```js
@@ -200,12 +213,12 @@ Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS
 - Sign-in uses the `amazon-cognito-identity-js` library (from a CDN).
 - Every request sends the header `Authorization: <ID token>`.
 - **Sign-up** includes a screen for entering the verification code from the email.
-- **Translation:** the source language is `auto`. The target languages in the list are `en`, `he`, `ar`, `ru`, `fr` and `es`; any other value returns 400. With `auto`, Amazon Translate also uses Amazon Comprehend, so check early that `LabRole` allows it.
+- **Import:** a CSV file with the columns `customer_name`, `product_description` and `price`, and up to 100 orders. Valid rows are accepted even if other rows are rejected. Row numbers are the same as in Excel (the header is row 1). A file that is empty, has missing columns or has too many orders returns 400.
 - **GitHub Pages:** publish from branch `main`, folder `/ (root)`. The website address ends with `/manage-orders-app/frontend/`. On a free GitHub account the repository must be public for this to work. The repository owner makes it public before the website is published, by 2.1 at the latest.
 
 ---
 
-## 9. Repository structure
+## 10. Repository structure
 
 ```
 README.md               ← general description of the project
@@ -214,13 +227,13 @@ deploy.py               ← builds or updates an AWS account
 auth-orders/            ← partner 1 (Ben): Lambda code + setup.md
 delete-flow/            ← partner 2 (Ori): Lambda code + setup.md
 frontend/               ← partner 3 (Roni): the website
-extension/              ← partner 3 (Roni): order-translate + setup.md
+extension/              ← partner 3 (Roni): order import + setup.md
 docs/                   ← screenshots, diagram, Word document draft
 ```
 
 **`setup.md`:** each partner records every step done in the AWS Console. It explains what was built and why, and is the way to build by hand.
 
-**`deploy.py`:** run in AWS CloudShell, it creates what is missing in the account and updates what exists. For now it covers the `orders` table and partner 2's part. The other parts are added after their code and `setup.md` are pushed. How to run it: `delete-flow/setup.md`.
+**`deploy.py`:** run in AWS CloudShell, it creates what is missing in the account and updates what exists. For now it covers the `orders` table, partner 2's part and the extension. The other parts are added after their code and `setup.md` are pushed. How to run it: `delete-flow/setup.md`.
 
 **Working together:** each partner changes only their own folders. Run `git pull` before starting and before pushing.
 
@@ -228,7 +241,7 @@ docs/                   ← screenshots, diagram, Word document draft
 
 ---
 
-## 10. Responsibilities
+## 11. Responsibilities
 
 | What | Who |
 |---|---|
@@ -247,7 +260,7 @@ Two businesses, using real email addresses of ours, to check that business A can
 
 ---
 
-## 11. Schedule
+## 12. Schedule
 
 | Date | Goal |
 |---|---|
