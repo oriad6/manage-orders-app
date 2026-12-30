@@ -1,9 +1,9 @@
 const CONFIGS = {
   main: {
     REGION: "us-east-1",
-    API_URL: "https://xxxx.execute-api.us-east-1.amazonaws.com/prod",
-    USER_POOL_ID: "us-east-1_xxxx",
-    CLIENT_ID: "xxxx"
+    API_URL: "https://3biaeuarlh.execute-api.us-east-1.amazonaws.com/prod",
+    USER_POOL_ID: "us-east-1_iVBWOjaHa",
+    CLIENT_ID: "3cs1qrmk1uep1j0o7ns7umng2o"
   },
   backup: {
     REGION: "us-east-1",
