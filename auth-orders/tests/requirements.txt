@@ -1,0 +1,3 @@
+boto3
+moto[apigateway,awslambda,cognitoidp,dynamodb]
+pytest
