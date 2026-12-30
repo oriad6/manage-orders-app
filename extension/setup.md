@@ -3,8 +3,10 @@
 Assignment section 7: import orders from a CSV file with Amazon SQS. Names and formats: see ../GUIDELINES.md.
 Region: `us-east-1`.
 
-`deploy.py` builds sections 1-3 and is the recommended way (how to run it: `delete-flow/setup.md`).
-The steps below are the same work by hand. Section 5 (API Gateway) is not part of the script yet.
+The scripts are the recommended way: `deploy.py` builds sections 1-3 (how to run it: `delete-flow/setup.md`), and then `auth-orders/deploy_api.py` adds the route of section 5.
+The steps below are the same work by hand.
+
+**After every Start Lab, run `python3 deploy.py` again.** In our Learner Lab the Lambda triggers were `Disabled` after the lab had been closed. The website still accepts a file, but the orders wait in the queue. The script turns the triggers on, and the waiting orders are then saved.
 
 ## How it works
 
@@ -65,7 +67,7 @@ Only for `orders-import-worker`:
 2. The response is 202, with `accepted: 2`. Row 4 is rejected because of its price.
 3. Within a few seconds the two orders appear in **DynamoDB > orders > Explore items**.
 
-If they do not appear: check `orders-import-worker` > **Monitor > View CloudWatch logs**, and the messages in `orders-import-dlq`.
+If they do not appear: check that the trigger of `orders-import-worker` is **Enabled**, then `orders-import-worker` > **Monitor > View CloudWatch logs**, and the messages in `orders-import-dlq`.
 
 ## 5. API Gateway
 

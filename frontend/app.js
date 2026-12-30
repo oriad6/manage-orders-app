@@ -211,7 +211,7 @@ function showDetails(order) {
     ["מחיר", formatPrice(order.price)],
     ["נוצרה", formatDate(order.creation_date)],
     ["עודכנה", formatDate(order.last_modified_date)],
-    ["מספר הזמנה", order.order_id]
+    ["מספר הזמנה", order.order_id.slice(0, 8)] // the start of the id, as in the email and the report
   ];
   el("details-list").replaceChildren(...fields.flatMap(([name, value]) => {
     const term = document.createElement("dt");
@@ -281,21 +281,26 @@ el("confirm-delete").addEventListener("click", async () => {
 
 const NOTIFY_TEXT = {
   not_subscribed: "אפשר לקבל מייל בכל פעם שהזמנה נמחקת.",
-  pending: "שלחנו מייל לאישור. ההתראות יתחילו רק אחרי לחיצה על הקישור שבתוכו, ורק אז אפשר יהיה לבטל אותן.",
+  pending: "שלחנו מייל לאישור. ההתראות יתחילו אחרי לחיצה על הקישור שבתוכו, והעמוד יתעדכן לבד. עד אז אי אפשר לבטל אותן.",
   subscribed: "ההתראות פעילות. יישלח מייל בכל מחיקה של הזמנה."
 };
 const notifyButtons = ["subscribe", "unsubscribe", "check-again", "resend"].map(el);
+let notifyStatus = "";
+
+function showNotifyStatus(status) {
+  notifyStatus = status;
+  el("notify-status").textContent = NOTIFY_TEXT[status];
+  el("subscribe").hidden = status !== "not_subscribed";
+  el("unsubscribe").hidden = status !== "subscribed";
+  el("resend").hidden = status !== "pending";
+  el("check-again").hidden = true; // shown only after an error
+}
 
 // Every notification action returns the new status, so they all share this function
 async function updateNotifications(action) {
   notifyButtons.forEach(button => { button.disabled = true; });
   try {
-    const status = await action();
-    el("notify-status").textContent = NOTIFY_TEXT[status];
-    el("subscribe").hidden = status !== "not_subscribed";
-    el("unsubscribe").hidden = status !== "subscribed";
-    el("check-again").hidden = status !== "pending";
-    el("resend").hidden = status !== "pending";
+    showNotifyStatus(await action());
   } catch (error) {
     el("notify-status").textContent = "הפעולה לא הצליחה. אפשר לנסות שוב.";
     if (notifyButtons.every(button => button.hidden)) el("check-again").hidden = false;
@@ -303,6 +308,20 @@ async function updateNotifications(action) {
     notifyButtons.forEach(button => { button.disabled = false; });
   }
 }
+
+// The user confirms in the email, outside the website. So while the status is pending,
+// check every 10 seconds and also when the user returns to this tab.
+async function checkPending() {
+  if (notifyStatus !== "pending" || document.hidden || el("screen-orders").hidden) return;
+  try {
+    const status = await api.getNotifications();
+    if (status !== "pending") showNotifyStatus(status);
+  } catch (error) {
+    // The next check will try again
+  }
+}
+setInterval(checkPending, 10000);
+document.addEventListener("visibilitychange", checkPending);
 
 el("subscribe").addEventListener("click", () => updateNotifications(api.subscribe));
 el("resend").addEventListener("click", () => updateNotifications(api.subscribe));
